@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { dbService } from './dbService.js';
+import { isTransientNetworkError, withTransientRetry } from '../utils/retry.js';
 
 // Generates highly realistic Brazilian companies based on query and city
 function generateMockLeads(query, city) {
@@ -404,15 +405,19 @@ async function searchRealPlacesNew(query, city, apiKey, limit = 20, criteria = {
           pageSize: 20,
           ...(pageToken ? { pageToken } : {})
         };
-        const response = await axios.post('https://places.googleapis.com/v1/places:searchText', body, {
-          timeout: 12000,
-          maxRedirects: 0,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': apiKey,
-            'X-Goog-FieldMask': fieldMask
+        const response = await withTransientRetry(() => axios.post(
+          'https://places.googleapis.com/v1/places:searchText',
+          body,
+          {
+            timeout: 12000,
+            maxRedirects: 0,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': fieldMask
+            }
           }
-        });
+        ), { attempts: 3, baseDelayMs: 400, label: 'google_places_search' });
 
         for (const place of response.data.places || []) {
           if (!place.id || uniquePlaces.has(place.id)) continue;
@@ -430,6 +435,9 @@ async function searchRealPlacesNew(query, city, apiKey, limit = 20, criteria = {
   } catch (err) {
     const googleMessage = err.response?.data?.error?.message || err.message;
     console.error('Google Places API recusou a busca:', googleMessage);
+    if (isTransientNetworkError(err)) {
+      throw new Error('A conexão com o Google Places oscilou durante a busca. Tente novamente em alguns instantes.');
+    }
     throw new Error(`Google Places não autorizou a busca. Verifique se a Places API (New) e o faturamento estão ativos no Google Cloud. Detalhe: ${googleMessage}`);
   }
 }

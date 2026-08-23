@@ -11,6 +11,7 @@ import { validateLeadSearch, validateCrmUpdate, validateLeadId, validateMessage 
 import { dispatchWebhookEvent } from './services/webhookService.js';
 import { isSafeExternalUrl } from './utils/validation.js';
 import { buildContactExport } from './services/exportService.js';
+import { isTransientNetworkError, withTransientRetry } from './utils/retry.js';
 
 const router = express.Router();
 
@@ -129,7 +130,10 @@ router.post('/leads/search', validateLeadSearch, async (req, res) => {
     const leads = await searchCompanies(query, city, { ...criteria, limit: candidateLimit });
 
     const qualified = sortQualifiedLeads(leads.map((lead) => qualifyLead(lead, criteria.needs)), criteria.sortMode);
-    const existingLeads = await dbService.leads.findLeadsByNamesAndCity(qualified.map((lead) => lead.name), city);
+    const existingLeads = await withTransientRetry(
+      () => dbService.leads.findLeadsByNamesAndCity(qualified.map((lead) => lead.name), city),
+      { attempts: 2, baseDelayMs: 300, label: 'supabase_existing_leads' },
+    );
     const existingByName = new Map(existingLeads.map((lead) => [lead.name, lead]));
     const preliminaryCandidates = (criteria.excludeSaved
       ? qualified.filter((lead) => !existingByName.has(lead.name))
@@ -157,15 +161,26 @@ router.post('/leads/search', validateLeadSearch, async (req, res) => {
           const qualification = lead.website_analysis?.qualification;
           const websiteAnalysis = { ...(existing.website_analysis || {}), qualification };
           const socialAnalysis = { ...(existing.social_analysis || {}), qualification };
-          await dbService.leads.updateLeadQualification(existing.id, websiteAnalysis, socialAnalysis, lead.opportunity_score);
-          return {
-            ...existing,
-            opportunity_score: lead.opportunity_score,
-            website_analysis: websiteAnalysis,
-            social_analysis: socialAnalysis,
-          };
+          try {
+            await withTransientRetry(
+              () => dbService.leads.updateLeadQualification(existing.id, websiteAnalysis, socialAnalysis, lead.opportunity_score),
+              { attempts: 2, baseDelayMs: 250, label: 'supabase_update_lead' },
+            );
+            return {
+              ...existing,
+              opportunity_score: lead.opportunity_score,
+              website_analysis: websiteAnalysis,
+              social_analysis: socialAnalysis,
+            };
+          } catch (error) {
+            console.error(`[API] Erro ao atualizar lead '${lead.name}':`, error.message);
+            return null;
+          }
         }
         try {
+          // Inserts are intentionally not repeated here: retrying a response-lost
+          // POST could create a duplicate lead. supabase-js already handles its
+          // supported transient PostgREST retries internally.
           const id = await dbService.leads.createLead(lead);
           newCount += 1;
           const saved = { ...lead, id };
@@ -219,7 +234,13 @@ router.post('/leads/search', validateLeadSearch, async (req, res) => {
     });
   } catch (err) {
     console.error('[API Error] Falha na busca de leads:', err.message);
-    res.status(500).json({ error: err.message });
+    const temporaryFailure = isTransientNetworkError(err) || /conexão.+oscilou/i.test(err.message);
+    res.status(temporaryFailure ? 503 : 500).json({
+      error: temporaryFailure
+        ? 'A conexão com os serviços de busca oscilou. Aguarde alguns segundos e tente novamente.'
+        : err.message,
+      retryable: temporaryFailure,
+    });
   }
 });
 
