@@ -18,6 +18,16 @@ const apiFetch = (url, options = {}) => {
   return fetch(url, { ...options, credentials: 'same-origin' });
 };
 
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+const retrySearchRequest = async (url, options) => {
+  let response = await apiFetch(url, options);
+  if (response.status !== 503) return response;
+  await wait(900);
+  response = await apiFetch(url, options);
+  return response;
+};
+
 export const authService = {
   session: async () => handleResponse(await fetch('/api/auth/session')),
   login: async (password) => handleResponse(await fetch('/api/auth/login', {
@@ -54,7 +64,7 @@ export const leadService = {
 
   searchLeads: async (criteria, legacyCity) => {
     const payload = typeof criteria === 'string' ? { query: criteria, city: legacyCity } : criteria;
-    const res = await apiFetch('/api/leads/search', {
+    const res = await retrySearchRequest('/api/leads/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
