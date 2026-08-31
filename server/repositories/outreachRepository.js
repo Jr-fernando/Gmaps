@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { dbAll, dbGet, dbRun, isSupabaseEnabled, supabase } from '../db.js';
+import { dbAll, dbGet, dbRun, getCurrentUserId, isSupabaseEnabled, supabase } from '../db.js';
 import { parseJson } from '../utils/json.js';
 
 const mapMessage = (row) => row ? ({ ...row, metadata: parseJson(row.metadata, {}) }) : null;
@@ -8,7 +8,7 @@ export const outreachRepository = {
   createGeneration: async ({ purpose, promptHash, model, leadIds }) => {
     const id = randomUUID();
     const now = new Date().toISOString();
-    const row = { id, purpose, prompt_hash: promptHash, model, lead_ids: leadIds, status: 'pending', result: {}, token_usage: {}, created_at: now };
+    const row = { id, user_id: getCurrentUserId(), purpose, prompt_hash: promptHash, model, lead_ids: leadIds, status: 'pending', result: {}, token_usage: {}, created_at: now };
     if (isSupabaseEnabled) {
       const { error } = await supabase.from('ai_generations').insert([row]);
       if (error) throw error;
@@ -41,7 +41,7 @@ export const outreachRepository = {
   createMessage: async ({ leadId, generationId, channel, recipient, subject, message, provider, metadata = {} }) => {
     const id = randomUUID();
     const now = new Date().toISOString();
-    const row = { id, lead_id: leadId, generation_id: generationId || null, channel, recipient: recipient || '', subject: subject || '', message, status: 'draft', provider: provider || '', requires_approval: true, metadata, created_at: now, updated_at: now };
+    const row = { id, user_id: getCurrentUserId(), lead_id: leadId, generation_id: generationId || null, channel, recipient: recipient || '', subject: subject || '', message, status: 'draft', provider: provider || '', requires_approval: true, metadata, created_at: now, updated_at: now };
     if (isSupabaseEnabled) {
       const { data, error } = await supabase.from('outreach_messages').insert([row]).select('*').single();
       if (error) throw error;

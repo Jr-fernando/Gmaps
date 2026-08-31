@@ -3,6 +3,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Garantir carregamento das variáveis de ambiente
 dotenv.config();
@@ -14,12 +15,37 @@ const dbPath = join(__dirname, 'database.sqlite');
 // Configuração Centralizada do Supabase
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || '';
 export const isSupabaseEnabled = supabaseUrl !== '' && supabaseKey !== '';
+export const isSupabaseAuthEnabled = supabaseUrl !== '' && supabasePublishableKey !== '';
 
-export let supabase = null;
-if (isSupabaseEnabled) {
-  supabase = createClient(supabaseUrl, supabaseKey);
-}
+const clientOptions = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+export const serviceSupabase = isSupabaseEnabled ? createClient(supabaseUrl, supabaseKey, clientOptions) : null;
+export const publicSupabase = isSupabaseAuthEnabled ? createClient(supabaseUrl, supabasePublishableKey, clientOptions) : null;
+const databaseContext = new AsyncLocalStorage();
+
+export const createUserSupabase = (accessToken) => {
+  if (!isSupabaseAuthEnabled || !accessToken) return null;
+  return createClient(supabaseUrl, supabasePublishableKey, {
+    ...clientOptions,
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+  });
+};
+
+export const runWithDatabaseContext = (context, callback) => databaseContext.run(context, callback);
+export const getDatabaseContext = () => databaseContext.getStore() || {};
+export const getCurrentUserId = () => getDatabaseContext().user?.id || null;
+export const getCurrentProfile = () => getDatabaseContext().profile || null;
+
+// Existing repositories keep using `supabase`; requests are transparently routed
+// through the authenticated client so Postgres RLS remains the final authority.
+export const supabase = isSupabaseEnabled ? new Proxy({}, {
+  get(_target, property) {
+    const client = getDatabaseContext().supabase || serviceSupabase;
+    const value = client?.[property];
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+}) : null;
 
 let db = null;
 const getDb = () => {

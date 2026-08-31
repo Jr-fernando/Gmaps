@@ -5,12 +5,15 @@ import { requireApiAuth } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import { requestContext } from './middleware/requestContext.js';
 import { rateLimit } from './middleware/rateLimit.js';
+import { securityHeaders } from './middleware/securityHeaders.js';
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 const allowedOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean) : false;
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(securityHeaders);
 app.use(cors({ origin: allowedOrigins || (isProduction ? false : true), credentials: true }));
 app.use(express.json({ limit: '256kb' }));
 app.use(requestContext);

@@ -1,4 +1,4 @@
-import { dbGet, dbRun, dbAll, isSupabaseEnabled, supabase } from '../db.js';
+import { dbGet, dbRun, dbAll, getCurrentUserId, isSupabaseEnabled, supabase } from '../db.js';
 
 export const followUpRepository = {
   // 1. Obter follow-ups pendentes/agendados
@@ -60,6 +60,7 @@ export const followUpRepository = {
   createFollowUp: async (leadId, sequenceDay, message, scheduledFor) => {
     if (isSupabaseEnabled) {
       const { error } = await supabase.from('follow_ups').insert([{
+        user_id: getCurrentUserId(),
         lead_id: leadId,
         sequence_day: sequenceDay,
         message: message,

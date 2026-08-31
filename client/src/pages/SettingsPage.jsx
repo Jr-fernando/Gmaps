@@ -1,5 +1,5 @@
 import React from 'react';
-import { Key, Sliders, Share2, Info } from 'lucide-react';
+import { ShieldCheck, Sliders, Share2, Info } from 'lucide-react';
 import useSettings from '../hooks/useSettings';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
@@ -28,47 +28,16 @@ export default function SettingsPage() {
     <div style={{ maxWidth: '900px', margin: '0 auto' }} className="animate-fade-in">
       <form onSubmit={handleSave}>
         
-        {/* API Credentials */}
         <Card className="settings-section">
           <h3 className="settings-section-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Key size={18} /> Credenciais e Chaves de API
+            <ShieldCheck size={18} /> Infraestrutura protegida
           </h3>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-            Configure suas chaves de API para utilizar inteligência artificial real e buscas automáticas no Google Maps. Se deixadas vazias, o sistema usará motores de simulação inteligentes integrados.
+            As credenciais do Google Places, Gemini e canais oficiais são administradas no servidor e nunca aparecem no navegador.
           </p>
-
-          <div className="settings-row">
-            <Input 
-              type="password"
-              label="Gemini API Key"
-              placeholder="AIzaSy..."
-              value={settings.gemini_api_key}
-              onChange={(e) => handleChange('gemini_api_key', e.target.value)}
-            />
-            <Input 
-              type="password"
-              label="OpenAI API Key"
-              placeholder="sk-..."
-              value={settings.openai_api_key}
-              onChange={(e) => handleChange('openai_api_key', e.target.value)}
-            />
-          </div>
-
-          <div className="settings-row">
-            <Input 
-              type="password"
-              label="Claude (Anthropic) API Key"
-              placeholder="sk-ant-..."
-              value={settings.claude_api_key}
-              onChange={(e) => handleChange('claude_api_key', e.target.value)}
-            />
-            <Input 
-              type="password"
-              label="Google Places API Key"
-              placeholder="Chave de busca do Google Maps..."
-              value={settings.google_places_api_key}
-              onChange={(e) => handleChange('google_places_api_key', e.target.value)}
-            />
+          <div className="connection-grid">
+            <div className={settings.google_places_api_key_configured ? 'connected' : ''}><ShieldCheck size={16} /><span><strong>Google Places</strong><small>Busca de empresas</small></span><i>{settings.google_places_api_key_configured ? 'ativo' : 'indisponível'}</i></div>
+            <div className={settings.gemini_api_key_configured ? 'connected' : ''}><ShieldCheck size={16} /><span><strong>Gemini</strong><small>Qualificação e textos</small></span><i>{settings.gemini_api_key_configured ? 'ativo' : 'indisponível'}</i></div>
           </div>
         </Card>
 
@@ -85,15 +54,6 @@ export default function SettingsPage() {
             <Input label="Tom das abordagens" value={settings.outreach_tone || ''} onChange={(e) => handleChange('outreach_tone', e.target.value)} />
             <Input type="number" label="Limite diário de envios" value={settings.outreach_daily_limit || '20'} onChange={(e) => handleChange('outreach_daily_limit', e.target.value)} />
           </div>
-          <div className="settings-row">
-            <Input type="password" label={`Resend API Key${settings.resend_api_key_configured ? ' (configurada)' : ''}`} placeholder="re_..." value={settings.resend_api_key || ''} onChange={(e) => handleChange('resend_api_key', e.target.value)} />
-            <Input label="Remetente de e-mail verificado" placeholder="Sua Empresa <contato@seudominio.com>" value={settings.email_from || ''} onChange={(e) => handleChange('email_from', e.target.value)} />
-          </div>
-          <div className="settings-row">
-            <Input type="password" label={`Meta Access Token${settings.meta_access_token_configured ? ' (configurado)' : ''}`} placeholder="Token permanente da Meta" value={settings.meta_access_token || ''} onChange={(e) => handleChange('meta_access_token', e.target.value)} />
-            <Input label="WhatsApp Phone Number ID" value={settings.whatsapp_phone_number_id || ''} onChange={(e) => handleChange('whatsapp_phone_number_id', e.target.value)} />
-          </div>
-          <Input label="Instagram Professional Account ID" value={settings.instagram_account_id || ''} onChange={(e) => handleChange('instagram_account_id', e.target.value)} />
           <div style={{ display: 'flex', gap: '9px', alignItems: 'flex-start', marginTop: '14px', padding: '12px', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
             <Info size={16} style={{ flexShrink: 0, color: 'var(--accent-primary)' }} />
             <span>WhatsApp automático só é liberado quando você confirma o consentimento do contato. No Instagram, a API responde conversas elegíveis; o primeiro contato abre o perfil para você.</span>

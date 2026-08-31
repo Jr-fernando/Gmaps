@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { BarChart3, Building2, Kanban, MapPinned, MessageCircle, RefreshCw, Search, Settings, Sparkles } from 'lucide-react';
+import { BarChart3, Building2, Kanban, LogOut, MapPinned, MessageCircle, RefreshCw, Search, Settings, Sparkles } from 'lucide-react';
 
 const NAV = [
   { id: 'dashboard', label: 'Visão geral', icon: BarChart3 },
@@ -9,7 +9,7 @@ const NAV = [
   { id: 'crm', label: 'Pipeline', icon: Kanban },
 ];
 
-export default function MainLayout({ children, currentView, onViewChange, title, triggerAutomation, triggeringAutomation }) {
+export default function MainLayout({ children, currentView, onViewChange, title, triggerAutomation, triggeringAutomation, user, onLogout }) {
   const contentRef = useRef(null);
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export default function MainLayout({ children, currentView, onViewChange, title,
       </nav>
       <div className="sidebar-bottom">
         <button className={`nav-item ${currentView === 'settings' ? 'active' : ''}`} onClick={() => onViewChange('settings')}><Settings size={17} /><span>Configurações</span></button>
-        <div className="workspace-status"><i /><div><strong>Workspace ativo</strong><small>Dados protegidos</small></div></div>
+        <div className="workspace-account"><span>{(user?.name || 'U').slice(0, 1).toUpperCase()}</span><div><strong>{user?.name || 'Sua conta'}</strong><small>{user?.plan === 'pro' ? 'Plano Pro' : 'Plano gratuito'}</small></div><button onClick={onLogout} title="Sair"><LogOut size={14} /></button></div>
       </div>
     </aside>
     <main className="main-content">

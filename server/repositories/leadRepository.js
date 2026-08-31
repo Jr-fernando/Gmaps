@@ -1,4 +1,4 @@
-import { dbGet, dbRun, dbAll, isSupabaseEnabled, supabase } from '../db.js';
+import { dbGet, dbRun, dbAll, getCurrentUserId, isSupabaseEnabled, supabase } from '../db.js';
 import { parseJson } from '../utils/json.js';
 
 export const leadRepository = {
@@ -420,7 +420,7 @@ export const leadRepository = {
     if (isSupabaseEnabled) {
       const { data, error } = await supabase
         .from('leads')
-        .insert([{ ...insertData, created_at: now }])
+        .insert([{ ...insertData, user_id: getCurrentUserId(), created_at: now }])
         .select('id')
         .single();
       if (error) throw error;
