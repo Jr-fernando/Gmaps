@@ -1,11 +1,21 @@
-import { createUserSupabase, publicSupabase, runWithDatabaseContext } from '../db.js';
+import { createUserSupabase, isCloudflareDatabaseEnabled, publicSupabase, runWithDatabaseContext } from '../db.js';
 import { getSessionCookies, setSessionCookies, clearSessionCookies } from '../auth/cookies.js';
 import { loadProfile, safeProfile } from '../auth/account.js';
+import { getD1Session } from '../auth/d1Auth.js';
 
 export const requireApiAuth = async (req, res, next) => {
-  if (!publicSupabase) return res.status(503).json({ error: 'Autenticação não configurada.' });
   try {
-    const { accessToken, refreshToken } = getSessionCookies(req);
+    const { accessToken, refreshToken, sessionToken } = getSessionCookies(req);
+    if (isCloudflareDatabaseEnabled()) {
+      const user = await getD1Session(sessionToken);
+      if (!user) {
+        clearSessionCookies(res);
+        return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
+      }
+      req.user = user;
+      return runWithDatabaseContext({ user, profile: user }, () => next());
+    }
+    if (!publicSupabase) return res.status(503).json({ error: 'Autenticação não configurada.' });
     let token = accessToken;
     let user = null;
     if (token) ({ data: { user } } = await publicSupabase.auth.getUser(token));

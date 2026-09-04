@@ -1,4 +1,4 @@
-import { supabase } from '../db.js';
+import { dbGet, dbRun, getCurrentUserId, isCloudflareDatabaseEnabled, supabase } from '../db.js';
 
 const PLAN_LIMITS = {
   free: { search: 5, ai: 30, maxSearchResults: 20 },
@@ -18,6 +18,15 @@ export const requireDailyQuota = (eventType) => async (req, res, next) => {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   try {
+    if (isCloudflareDatabaseEnabled()) {
+      const row = await dbGet('SELECT COUNT(*) AS count FROM usage_events WHERE user_id = ? AND event_type = ? AND created_at >= ?', [getCurrentUserId(), eventType, start.toISOString()]);
+      const count = Number(row?.count || 0);
+      if (count >= limit) return res.status(429).json({ error: `Seu limite diário de ${limit} operações foi atingido. Tente novamente amanhã.` });
+      await dbRun('INSERT INTO usage_events (user_id, event_type, metadata, created_at) VALUES (?, ?, ?, ?)', [getCurrentUserId(), eventType, JSON.stringify({ path: req.path }), new Date().toISOString()]);
+      res.setHeader('X-RateLimit-Limit', String(limit));
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - count - 1)));
+      return next();
+    }
     const { count, error } = await supabase.from('usage_events').select('*', { count: 'exact', head: true })
       .eq('event_type', eventType).gte('created_at', start.toISOString());
     if (error) throw error;

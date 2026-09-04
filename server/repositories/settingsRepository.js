@@ -1,4 +1,4 @@
-import { dbGet, dbRun, dbAll, getCurrentUserId, isSupabaseEnabled, supabase } from '../db.js';
+import { dbGet, dbRun, dbAll, getCloudflareAi, getCurrentUserId, isSupabaseEnabled, supabase } from '../db.js';
 
 const secretKeys = new Set(['gemini_api_key', 'openai_api_key', 'claude_api_key', 'google_places_api_key', 'resend_api_key', 'meta_access_token']);
 const platformManagedKeys = new Set([...secretKeys, 'email_from', 'whatsapp_phone_number_id', 'instagram_account_id']);
@@ -18,6 +18,7 @@ const mergeEnvironmentSecrets = (settings) => {
   for (const [settingKey, environmentKey] of Object.entries(environmentSecrets)) {
     if (process.env[environmentKey]) merged[settingKey] = process.env[environmentKey];
   }
+  if (!merged.gemini_api_key && getCloudflareAi()) merged.gemini_api_key = 'cloudflare-workers-ai';
   return merged;
 };
 
@@ -33,7 +34,8 @@ export const settingsRepository = {
       });
       return mergeEnvironmentSecrets(settingsObj);
     } else {
-      const rows = await dbAll('SELECT key, value FROM settings');
+      const userId = getCurrentUserId();
+      const rows = await dbAll('SELECT key, value FROM settings WHERE user_id = ?', [userId]);
       const settingsObj = {};
       rows.forEach(r => {
         settingsObj[r.key] = r.value;
@@ -56,13 +58,14 @@ export const settingsRepository = {
   getSettingByKey: async (key) => {
     const environmentKey = environmentSecrets[key];
     if (environmentKey && process.env[environmentKey]) return process.env[environmentKey];
+    if (key === 'gemini_api_key' && getCloudflareAi()) return 'cloudflare-workers-ai';
     if (platformManagedKeys.has(key)) return '';
     if (isSupabaseEnabled) {
       const { data, error } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
       if (error) return '';
       return data ? data.value : '';
     } else {
-      const setting = await dbGet('SELECT value FROM settings WHERE key = ?', [key]);
+      const setting = await dbGet('SELECT value FROM settings WHERE user_id = ? AND key = ?', [getCurrentUserId(), key]);
       return setting ? setting.value : '';
     }
   },
@@ -86,11 +89,12 @@ export const settingsRepository = {
         if (error) throw error;
       }
     } else {
+      const userId = getCurrentUserId();
       for (const [key, value] of Object.entries(settingsObj)) {
         if (platformManagedKeys.has(key)) continue;
         await dbRun(
-          'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
-          [key, String(value)]
+          'INSERT OR REPLACE INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)',
+          [userId, key, String(value), new Date().toISOString()]
         );
       }
     }

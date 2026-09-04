@@ -12,8 +12,8 @@ test('writes HttpOnly session cookies and clears legacy access', () => {
   setSessionCookies(res, { access_token: 'access', refresh_token: 'refresh', expires_in: 120 });
   assert.equal(headers['Set-Cookie'].length, 2);
   assert.match(headers['Set-Cookie'][0], /HttpOnly/);
-  assert.deepEqual(getSessionCookies({ headers: { cookie: 'leadmap_access=access; leadmap_refresh=refresh' } }), { accessToken: 'access', refreshToken: 'refresh' });
+  assert.deepEqual(getSessionCookies({ headers: { cookie: 'leadmap_access=access; leadmap_refresh=refresh' } }), { accessToken: 'access', refreshToken: 'refresh', sessionToken: '' });
   clearSessionCookies(res);
-  assert.equal(headers['Set-Cookie'].length, 3);
+  assert.equal(headers['Set-Cookie'].length, 4);
   assert.ok(headers['Set-Cookie'].every((value) => value.includes('Max-Age=0')));
 });

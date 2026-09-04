@@ -37,6 +37,8 @@ walkthrough.md
 *.png
 
 .vercel
+.wrangler/
+worker-configuration.d.ts
 .env*
 
 # Legacy workspaces retained only on this machine; the product now lives at root.

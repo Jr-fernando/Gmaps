@@ -95,20 +95,21 @@ export const leadRepository = {
         };
       }
     } else {
-      const totalLeads = await dbGet('SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0');
-      const newLeads = await dbGet("SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0 AND (date(created_at) = date('now') OR status = 'Novo Lead')");
-      const messagesSent = await dbGet("SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0 AND status NOT IN ('Novo Lead', 'Entrar em contato')");
-      const replies = await dbGet("SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0 AND status IN ('Respondeu', 'Negociação', 'Proposta enviada', 'Cliente')");
-      const closed = await dbGet("SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0 AND status = 'Cliente'");
-      const lost = await dbGet("SELECT COUNT(*) as count FROM leads WHERE COALESCE(archived, 0) = 0 AND status = 'Perdido'");
-      const valueSold = await dbGet("SELECT COALESCE(SUM(value_negotiated), 0) as total FROM leads WHERE COALESCE(archived, 0) = 0 AND status = 'Cliente'");
+      const userId = getCurrentUserId();
+      const totalLeads = await dbGet('SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0', [userId]);
+      const newLeads = await dbGet("SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND (date(created_at) = date('now') OR status = 'Novo Lead')", [userId]);
+      const messagesSent = await dbGet("SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND status NOT IN ('Novo Lead', 'Entrar em contato')", [userId]);
+      const replies = await dbGet("SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND status IN ('Respondeu', 'Negociação', 'Proposta enviada', 'Cliente')", [userId]);
+      const closed = await dbGet("SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND status = 'Cliente'", [userId]);
+      const lost = await dbGet("SELECT COUNT(*) as count FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND status = 'Perdido'", [userId]);
+      const valueSold = await dbGet("SELECT COALESCE(SUM(value_negotiated), 0) as total FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND status = 'Cliente'", [userId]);
       
       const segments = await dbAll(
         `SELECT segment, COUNT(*) as count 
-         FROM leads WHERE COALESCE(archived, 0) = 0
+         FROM leads WHERE user_id = ? AND COALESCE(archived, 0) = 0
          GROUP BY segment 
          ORDER BY count DESC 
-         LIMIT 5`
+         LIMIT 5`, [userId]
       );
 
       return {
@@ -161,8 +162,8 @@ export const leadRepository = {
       if (error) throw error;
       return data || [];
     } else {
-      let sql = 'SELECT * FROM leads WHERE 1=1';
-      const params = [];
+      let sql = 'SELECT * FROM leads WHERE user_id = ?';
+      const params = [getCurrentUserId()];
 
       if (city) {
         sql += ' AND city LIKE ?';
@@ -254,12 +255,13 @@ export const leadRepository = {
         followUps: followUps || []
       };
     } else {
-      const lead = await dbGet('SELECT * FROM leads WHERE id = ?', [id]);
+      const userId = getCurrentUserId();
+      const lead = await dbGet('SELECT * FROM leads WHERE id = ? AND user_id = ?', [id, userId]);
       if (!lead) return null;
 
       const followUps = await dbAll(
-        "SELECT * FROM follow_ups WHERE lead_id = ? ORDER BY sequence_day ASC", 
-        [id]
+        "SELECT * FROM follow_ups WHERE lead_id = ? AND user_id = ? ORDER BY sequence_day ASC",
+        [id, userId]
       );
 
       return {
@@ -286,7 +288,7 @@ export const leadRepository = {
       rows = data || [];
     } else {
       const placeholders = cleanIds.map(() => '?').join(',');
-      rows = await dbAll(`SELECT * FROM leads WHERE CAST(id AS TEXT) IN (${placeholders})`, cleanIds);
+      rows = await dbAll(`SELECT * FROM leads WHERE user_id = ? AND CAST(id AS TEXT) IN (${placeholders})`, [getCurrentUserId(), ...cleanIds]);
     }
 
     const byId = new Map(rows.map((lead) => [String(lead.id), {
@@ -313,8 +315,8 @@ export const leadRepository = {
       return data;
     } else {
       return await dbGet(
-        "SELECT id FROM leads WHERE name = ? AND city = ?",
-        [name, city]
+        "SELECT id FROM leads WHERE user_id = ? AND name = ? AND city = ?",
+        [getCurrentUserId(), name, city]
       );
     }
   },
@@ -334,7 +336,7 @@ export const leadRepository = {
       rows = data || [];
     } else {
       const placeholders = cleanNames.map(() => '?').join(',');
-      rows = await dbAll(`SELECT * FROM leads WHERE city = ? AND name IN (${placeholders})`, [city, ...cleanNames]);
+      rows = await dbAll(`SELECT * FROM leads WHERE user_id = ? AND city = ? AND name IN (${placeholders})`, [getCurrentUserId(), city, ...cleanNames]);
     }
 
     return rows.map((lead) => ({
@@ -358,12 +360,13 @@ export const leadRepository = {
       }).eq('id', id);
       if (error) throw error;
     } else {
-      await dbRun('UPDATE leads SET opportunity_score = ?, website_analysis = ?, social_analysis = ?, updated_at = ? WHERE id = ?', [
+      await dbRun('UPDATE leads SET opportunity_score = ?, website_analysis = ?, social_analysis = ?, updated_at = ? WHERE id = ? AND user_id = ?', [
         opportunityScore,
         JSON.stringify(websiteAnalysis),
         JSON.stringify(socialAnalysis),
         new Date().toISOString(),
         id,
+        getCurrentUserId(),
       ]);
     }
   },
@@ -428,15 +431,16 @@ export const leadRepository = {
     } else {
       const result = await dbRun(
         `INSERT INTO leads (
-          name, segment, category, phone, whatsapp, email, website, instagram, instagram_link, facebook,
+          user_id, name, segment, category, phone, whatsapp, email, website, instagram, instagram_link, facebook,
           city, state, address, rating, reviews_count, followers, description,
           gmaps_link, latitude, longitude, status, opportunity_score,
           has_website, website_analysis, social_analysis, ai_report, first_message,
           owner, value_negotiated, next_action, notes,
           schedule, reviews, gallery, first_contact_date, last_contact_date, history,
           proposal_text, proposal_sent, labels, probability, next_contact_date, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
+          getCurrentUserId(),
           insertData.name, insertData.segment, insertData.category, insertData.phone, insertData.whatsapp,
           insertData.email, insertData.website, insertData.instagram, insertData.instagram_link, insertData.facebook, insertData.city,
           insertData.state, insertData.address, insertData.rating, insertData.reviews_count, insertData.followers,
@@ -469,7 +473,7 @@ export const leadRepository = {
       if (error) throw error;
       if (!data?.length) throw new Error('Lead não encontrado');
     } else {
-      const result = await dbRun('UPDATE leads SET status = ?, updated_at = ? WHERE id = ?', [status, now, id]);
+      const result = await dbRun('UPDATE leads SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?', [status, now, id, getCurrentUserId()]);
       if (!result.changes) throw new Error('Lead não encontrado');
     }
   },
@@ -484,7 +488,7 @@ export const leadRepository = {
       return data?.length || 0;
     }
     const placeholders = cleanIds.map(() => '?').join(',');
-    const result = await dbRun(`UPDATE leads SET archived = ?, archived_at = ?, updated_at = ? WHERE CAST(id AS TEXT) IN (${placeholders})`, [archived ? 1 : 0, archived ? now : null, now, ...cleanIds]);
+    const result = await dbRun(`UPDATE leads SET archived = ?, archived_at = ?, updated_at = ? WHERE user_id = ? AND CAST(id AS TEXT) IN (${placeholders})`, [archived ? 1 : 0, archived ? now : null, now, getCurrentUserId(), ...cleanIds]);
     return result.changes || 0;
   },
 
@@ -512,7 +516,7 @@ export const leadRepository = {
       if (!data?.length) throw new Error('Lead não encontrado');
     } else {
       const result = await dbRun(
-        `UPDATE leads SET owner = ?, value_negotiated = ?, next_action = ?, notes = ?, status = ?, first_contact_date = ?, last_contact_date = ?, history = ?, proposal_text = ?, proposal_sent = ?, labels = ?, probability = ?, next_contact_date = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE leads SET owner = ?, value_negotiated = ?, next_action = ?, notes = ?, status = ?, first_contact_date = ?, last_contact_date = ?, history = ?, proposal_text = ?, proposal_sent = ?, labels = ?, probability = ?, next_contact_date = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
         [
           crmData.owner,
           parseFloat(crmData.value_negotiated || 0),
@@ -528,7 +532,8 @@ export const leadRepository = {
           parseInt(crmData.probability || 50),
           crmData.next_contact_date,
           now,
-          id
+          id,
+          getCurrentUserId()
         ]
       );
       if (!result.changes) throw new Error('Lead não encontrado');
@@ -548,8 +553,8 @@ export const leadRepository = {
       if (!data?.length) throw new Error('Lead não encontrado');
     } else {
       const result = await dbRun(
-        'UPDATE leads SET first_message = ?, ai_report = ?, updated_at = ? WHERE id = ?',
-        [firstMessage, aiReport, now, id]
+        'UPDATE leads SET first_message = ?, ai_report = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+        [firstMessage, aiReport, now, id, getCurrentUserId()]
       );
       if (!result.changes) throw new Error('Lead não encontrado');
     }
@@ -564,8 +569,8 @@ export const leadRepository = {
       if (error) throw error;
       if (!data?.length) throw new Error('Lead não encontrado');
     } else {
-      await dbRun('DELETE FROM follow_ups WHERE lead_id = ?', [id]);
-      const result = await dbRun('DELETE FROM leads WHERE id = ?', [id]);
+      await dbRun('DELETE FROM follow_ups WHERE lead_id = ? AND user_id = ?', [id, getCurrentUserId()]);
+      const result = await dbRun('DELETE FROM leads WHERE id = ? AND user_id = ?', [id, getCurrentUserId()]);
       if (!result.changes) throw new Error('Lead não encontrado');
     }
   }

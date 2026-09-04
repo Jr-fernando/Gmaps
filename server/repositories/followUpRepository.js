@@ -30,8 +30,8 @@ export const followUpRepository = {
         `SELECT f.*, l.name as lead_name, l.phone, l.whatsapp, l.status as lead_status 
          FROM follow_ups f
          JOIN leads l ON f.lead_id = l.id
-         WHERE f.status = 'Agendado' AND f.scheduled_for <= ?`,
-         [nowTime]
+         WHERE f.user_id = ? AND f.status = 'Agendado' AND f.scheduled_for <= ?`,
+        [getCurrentUserId(), nowTime]
       );
     }
   },
@@ -42,7 +42,7 @@ export const followUpRepository = {
       const { error } = await supabase.from('follow_ups').update({ status, sent_at: sentAt }).eq('id', id);
       if (error) throw error;
     } else {
-      await dbRun('UPDATE follow_ups SET status = ?, sent_at = ? WHERE id = ?', [status, sentAt, id]);
+      await dbRun('UPDATE follow_ups SET status = ?, sent_at = ? WHERE id = ? AND user_id = ?', [status, sentAt, id, getCurrentUserId()]);
     }
   },
 
@@ -52,7 +52,7 @@ export const followUpRepository = {
       const { error } = await supabase.from('follow_ups').delete().eq('lead_id', leadId).eq('status', 'Agendado');
       if (error) throw error;
     } else {
-      await dbRun("DELETE FROM follow_ups WHERE lead_id = ? AND status = 'Agendado'", [leadId]);
+      await dbRun("DELETE FROM follow_ups WHERE lead_id = ? AND user_id = ? AND status = 'Agendado'", [leadId, getCurrentUserId()]);
     }
   },
 
@@ -70,9 +70,9 @@ export const followUpRepository = {
       if (error) throw error;
     } else {
       await dbRun(
-        `INSERT INTO follow_ups (lead_id, sequence_day, message, status, scheduled_for) 
-         VALUES (?, ?, ?, 'Agendado', ?)`,
-        [leadId, sequenceDay, message, scheduledFor]
+        `INSERT INTO follow_ups (user_id, lead_id, sequence_day, message, status, scheduled_for)
+         VALUES (?, ?, ?, ?, 'Agendado', ?)`,
+        [getCurrentUserId(), leadId, sequenceDay, message, scheduledFor]
       );
     }
   }

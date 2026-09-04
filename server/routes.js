@@ -263,12 +263,12 @@ router.get('/searches/:id', async (req, res) => {
     let searches = [];
     try { searches = JSON.parse(raw || '[]'); } catch { searches = []; }
     const search = searches.find((item) => String(item.id) === String(req.params.id));
-    if (!search) return res.status(404).json({ error: 'Busca salva nÃ£o encontrada.' });
+    if (!search) return res.status(404).json({ error: 'Busca salva não encontrada.' });
     const leads = await dbService.leads.getLeadsByIds(search.leadIds || []);
     res.json({ search, leads });
   } catch (err) {
     console.error('[API Saved Search Details Error]:', err.message);
-    res.status(500).json({ error: 'NÃ£o foi possÃ­vel reabrir a busca salva.' });
+    res.status(500).json({ error: 'Não foi possível reabrir a busca salva.' });
   }
 });
 
