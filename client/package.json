@@ -23,6 +23,7 @@
   },
   "optionalDependencies": {
     "@oxlint/binding-linux-x64-gnu": "1.73.0",
-    "@rolldown/binding-linux-x64-gnu": "1.1.5"
+    "@rolldown/binding-linux-x64-gnu": "1.1.5",
+    "lightningcss-linux-x64-gnu": "1.32.0"
   }
 }
