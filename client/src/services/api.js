@@ -1,5 +1,6 @@
 const handleResponse = async (response) => {
   if (!response.ok) {
+    if (response.status === 401 && !response.url.includes('/api/auth/')) window.dispatchEvent(new Event('leadmap:session-expired'));
     let errorMsg = `Erro na requisição: ${response.status} ${response.statusText}`;
     try {
       const errorData = await response.json();
@@ -29,13 +30,25 @@ const retrySearchRequest = async (url, options) => {
 };
 
 export const authService = {
-  session: async () => handleResponse(await fetch('/api/auth/session')),
-  login: async (password) => handleResponse(await fetch('/api/auth/login', {
+  session: async () => handleResponse(await apiFetch('/api/auth/session')),
+  login: async (email, password) => handleResponse(await apiFetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password })
+    body: JSON.stringify({ email, password })
   })),
-  logout: async () => fetch('/api/auth/logout', { method: 'POST' })
+  signup: async (payload) => handleResponse(await apiFetch('/api/auth/signup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  })),
+  forgotPassword: async (email) => handleResponse(await apiFetch('/api/auth/forgot-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
+  })),
+  exchangeRecovery: async (accessToken, refreshToken) => handleResponse(await apiFetch('/api/auth/exchange-recovery', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken, refreshToken })
+  })),
+  updatePassword: async (password) => handleResponse(await apiFetch('/api/auth/update-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password })
+  })),
+  logout: async () => apiFetch('/api/auth/logout', { method: 'POST' })
 };
 
 export const dashboardService = {

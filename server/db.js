@@ -1,52 +1,63 @@
-import sqlite3 from 'sqlite3';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Garantir carregamento das variáveis de ambiente
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const dbPath = join(__dirname, 'database.sqlite');
-
 // Configuração Centralizada do Supabase
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || '';
 export const isSupabaseEnabled = supabaseUrl !== '' && supabaseKey !== '';
+export const isSupabaseAuthEnabled = supabaseUrl !== '' && supabasePublishableKey !== '';
 
-export let supabase = null;
-if (isSupabaseEnabled) {
-  supabase = createClient(supabaseUrl, supabaseKey);
-}
+const clientOptions = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+export const serviceSupabase = isSupabaseEnabled ? createClient(supabaseUrl, supabaseKey, clientOptions) : null;
+export const publicSupabase = isSupabaseAuthEnabled ? createClient(supabaseUrl, supabasePublishableKey, clientOptions) : null;
+const databaseContext = new AsyncLocalStorage();
+const cloudflareBindingsContext = new AsyncLocalStorage();
 
-let db = null;
-const getDb = () => {
-  if (isSupabaseEnabled) {
-    throw new Error('SQLite não deve ser inicializado quando o Supabase está ativo.');
-  }
-  if (db) return db;
+export const runWithCloudflareBindings = (bindings, callback) => cloudflareBindingsContext.run(bindings || {}, callback);
+const getCloudflareBindings = () => cloudflareBindingsContext.getStore() || {};
+export const getCloudflareDb = () => getCloudflareBindings().DB || null;
+export const getCloudflareAi = () => getCloudflareBindings().AI || null;
+export const isCloudflareDatabaseEnabled = () => Boolean(getCloudflareDb());
 
-  let resolvedDbPath = dbPath;
-  // Se estiver na Vercel e o Supabase estiver inativo, usa a pasta /tmp que possui permissão de escrita
-  if (process.env.VERCEL) {
-    resolvedDbPath = join('/tmp', 'database.sqlite');
-  }
-
-  db = new sqlite3.Database(resolvedDbPath, (err) => {
-    if (err) {
-      console.error('Erro ao conectar ao banco de dados SQLite:', err.message);
-    } else {
-      console.log(`Conectado com sucesso ao banco de dados SQLite em: ${resolvedDbPath}`);
-    }
+export const createUserSupabase = (accessToken) => {
+  if (!isSupabaseAuthEnabled || !accessToken) return null;
+  return createClient(supabaseUrl, supabasePublishableKey, {
+    ...clientOptions,
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });
-  db.run('PRAGMA foreign_keys = ON');
-  return db;
+};
+
+export const runWithDatabaseContext = (context, callback) => databaseContext.run(context, callback);
+export const getDatabaseContext = () => databaseContext.getStore() || {};
+export const getCurrentUserId = () => getDatabaseContext().user?.id || null;
+export const getCurrentProfile = () => getDatabaseContext().profile || null;
+
+// Existing repositories keep using `supabase`; requests are transparently routed
+// through the authenticated client so Postgres RLS remains the final authority.
+export const supabase = isSupabaseEnabled ? new Proxy({}, {
+  get(_target, property) {
+    const client = getDatabaseContext().supabase || serviceSupabase;
+    const value = client?.[property];
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+}) : null;
+
+const getDb = () => {
+  throw new Error('Nenhum banco configurado. Use Cloudflare D1 ou Supabase.');
 };
 
 // Helper functions using Promises
 export const dbRun = (sql, params = []) => {
+  if (isCloudflareDatabaseEnabled()) {
+    return getCloudflareDb().prepare(sql).bind(...params).run().then((result) => ({
+      id: result.meta?.last_row_id, changes: result.meta?.changes || 0, ...result,
+    }));
+  }
   return new Promise((resolve, reject) => {
     getDb().run(sql, params, function (err) {
       if (err) {
@@ -59,6 +70,7 @@ export const dbRun = (sql, params = []) => {
 };
 
 export const dbGet = (sql, params = []) => {
+  if (isCloudflareDatabaseEnabled()) return getCloudflareDb().prepare(sql).bind(...params).first();
   return new Promise((resolve, reject) => {
     getDb().get(sql, params, (err, row) => {
       if (err) {
@@ -71,6 +83,7 @@ export const dbGet = (sql, params = []) => {
 };
 
 export const dbAll = (sql, params = []) => {
+  if (isCloudflareDatabaseEnabled()) return getCloudflareDb().prepare(sql).bind(...params).all().then((result) => result.results || []);
   return new Promise((resolve, reject) => {
     getDb().all(sql, params, (err, rows) => {
       if (err) {
@@ -84,6 +97,10 @@ export const dbAll = (sql, params = []) => {
 
 // Initialize schema
 export const initDb = async () => {
+  if (isCloudflareDatabaseEnabled()) {
+    console.log('[Database] Cloudflare D1 está ativo. Schema gerenciado por migrações.');
+    return;
+  }
   if (isSupabaseEnabled) {
     console.log('[Database] Supabase está ativo. Pulando inicialização do banco SQLite.');
     return;
@@ -256,4 +273,4 @@ export const initDb = async () => {
   console.log('Tabelas inicializadas com sucesso.');
 };
 
-export default db;
+export default null;

@@ -1,5 +1,6 @@
 import { dbService } from './dbService.js';
 import { isSafeExternalUrl } from '../utils/validation.js';
+import { dbAll, isCloudflareDatabaseEnabled, runWithDatabaseContext } from '../db.js';
 
 // Checks and executes due follow-up messages
 export const processPendingFollowUps = async () => {
@@ -48,6 +49,14 @@ export const processPendingFollowUps = async () => {
     }
   } catch (err) {
     console.error('[Automation Engine] Erro ao processar follow-ups:', err.message);
+  }
+};
+
+export const processAllTenantFollowUps = async () => {
+  if (!isCloudflareDatabaseEnabled()) return processPendingFollowUps();
+  const tenants = await dbAll("SELECT DISTINCT user_id FROM follow_ups WHERE status = 'Agendado' AND scheduled_for <= ?", [new Date().toISOString()]);
+  for (const tenant of tenants) {
+    await runWithDatabaseContext({ user: { id: tenant.user_id } }, () => processPendingFollowUps());
   }
 };
 

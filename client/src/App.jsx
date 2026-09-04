@@ -18,7 +18,7 @@ import LoginPage from './pages/LoginPage';
 import AppErrorBoundary from './components/AppErrorBoundary';
 import { authService } from './services/api';
 
-function AppInner() {
+function AppInner({ user, onLogout }) {
   const {
     currentView,
     selectedLeadId,
@@ -38,6 +38,8 @@ function AppInner() {
       title={title}
       triggerAutomation={triggerAutomation}
       triggeringAutomation={triggeringAutomation}
+      user={user}
+      onLogout={onLogout}
     >
       <>
         {currentView === 'search' && (
@@ -78,24 +80,29 @@ function AppInner() {
 }
 
 export default function App() {
-  const [authenticated, setAuthenticated] = useState(null);
+  const [session, setSession] = useState(null);
 
   useEffect(() => {
     authService.session()
-      .then(({ authenticated: isAuthenticated }) => setAuthenticated(isAuthenticated))
-      .catch(() => setAuthenticated(false));
+      .then((result) => setSession(result))
+      .catch(() => setSession({ authenticated: false, user: null }));
+    const expire = () => setSession({ authenticated: false, user: null });
+    window.addEventListener('leadmap:session-expired', expire);
+    return () => window.removeEventListener('leadmap:session-expired', expire);
   }, []);
 
-  if (authenticated === null) {
+  if (session === null) {
     return <div className="app-loading"><div className="loader-spinner" /></div>;
   }
-  if (!authenticated) {
-    return <LoginPage onAuthenticated={() => setAuthenticated(true)} />;
+  if (!session.authenticated) {
+    return <LoginPage onAuthenticated={(user) => setSession({ authenticated: true, user })} />;
   }
+
+  const logout = async () => { await authService.logout(); setSession({ authenticated: false, user: null }); };
 
   return (
     <AppProvider>
-      <AppInner />
+      <AppInner user={session.user} onLogout={logout} />
     </AppProvider>
   );
 }

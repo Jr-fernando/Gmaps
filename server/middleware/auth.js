@@ -1,27 +1,43 @@
-import dotenv from 'dotenv';
-import { getSessionToken } from '../routes/auth.js';
+import { createUserSupabase, isCloudflareDatabaseEnabled, publicSupabase, runWithDatabaseContext } from '../db.js';
+import { getSessionCookies, setSessionCookies, clearSessionCookies } from '../auth/cookies.js';
+import { loadProfile, safeProfile } from '../auth/account.js';
+import { getD1Session } from '../auth/d1Auth.js';
 
-dotenv.config();
-const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
-
-/**
- * Protect the API when an administrator token is configured. Production
- * deployments must define ADMIN_API_KEY; local development stays frictionless.
- */
-export const requireApiAuth = (req, res, next) => {
-  const configuredToken = process.env.ADMIN_API_KEY;
-
-  if (!configuredToken) {
-    if (isProduction) {
-      return res.status(503).json({ error: 'API indisponível: ADMIN_API_KEY não configurada.' });
+export const requireApiAuth = async (req, res, next) => {
+  try {
+    const { accessToken, refreshToken, sessionToken } = getSessionCookies(req);
+    if (isCloudflareDatabaseEnabled()) {
+      const user = await getD1Session(sessionToken);
+      if (!user) {
+        clearSessionCookies(res);
+        return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
+      }
+      req.user = user;
+      return runWithDatabaseContext({ user, profile: user }, () => next());
     }
-    return next();
-  }
+    if (!publicSupabase) return res.status(503).json({ error: 'Autenticação não configurada.' });
+    let token = accessToken;
+    let user = null;
+    if (token) ({ data: { user } } = await publicSupabase.auth.getUser(token));
+    if (!user && refreshToken) {
+      const { data } = await publicSupabase.auth.refreshSession({ refresh_token: refreshToken });
+      if (data?.session) {
+        token = data.session.access_token;
+        user = data.user;
+        setSessionCookies(res, data.session);
+      }
+    }
+    if (!user) {
+      clearSessionCookies(res);
+      return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
+    }
+    const profile = await loadProfile(user);
+    req.user = safeProfile(profile, user);
+    return runWithDatabaseContext({ user, profile, supabase: createUserSupabase(token) }, () => next());
+  } catch (error) { return next(error); }
+};
 
-  const authorization = req.get('authorization') || '';
-  const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : getSessionToken(req);
-  if (token !== configuredToken) {
-    return res.status(401).json({ error: 'Não autorizado.' });
-  }
+export const requireOperator = (req, res, next) => {
+  if (!['owner', 'operator'].includes(req.user?.role)) return res.status(403).json({ error: 'Envio automático disponível somente para operadores autorizados.' });
   return next();
 };

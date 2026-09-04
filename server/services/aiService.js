@@ -2,10 +2,23 @@ import { GoogleGenAI } from '@google/genai';
 import OpenAI from 'openai';
 import { dbService } from './dbService.js';
 import { createHash } from 'node:crypto';
+import { getCloudflareAi } from '../db.js';
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
 
 const generateWithGemini = async (apiKey, prompt, { json = false } = {}) => {
+  if (apiKey === 'cloudflare-workers-ai' && getCloudflareAi()) {
+    const result = await getCloudflareAi().run('@cf/meta/llama-3.1-8b-instruct-fast', {
+      messages: [
+        { role: 'system', content: `Você é um especialista brasileiro em prospecção B2B local. Seja preciso, não invente dados e ${json ? 'responda somente JSON válido.' : 'responda em português do Brasil.'}` },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: 3000,
+      temperature: 0.35,
+    });
+    const content = result?.response ?? result;
+    return typeof content === 'string' ? content : JSON.stringify(content ?? '');
+  }
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.interactions.create({
     model: GEMINI_MODEL,
@@ -15,6 +28,19 @@ const generateWithGemini = async (apiKey, prompt, { json = false } = {}) => {
   });
   return response.output_text || '';
 };
+
+const parseAiJson = (value) => {
+  if (value && typeof value === 'object') return value;
+  const text = String(value || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try { return JSON.parse(text); } catch {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start >= 0 && end > start) return JSON.parse(text.slice(start, end + 1));
+    throw new Error('A IA retornou uma resposta em formato inválido.');
+  }
+};
+
+const aiProvider = (apiKey) => apiKey === 'cloudflare-workers-ai' ? 'cloudflare-ai' : 'gemini';
 
 // Fallback Portuguese generator if no API key is provided
 function generateLocalFallbackReport(lead, websiteAnalysis, socialAnalysis) {
@@ -490,7 +516,7 @@ Regras obrigatórias:
 
   try {
     const text = await generateWithGemini(geminiKey, prompt, { json: true });
-    const parsed = JSON.parse(text);
+    const parsed = parseAiJson(text);
     const allowed = new Set(leads.map((lead) => String(lead.id)));
     const recommendations = (parsed.recommendations || [])
       .filter((item) => allowed.has(String(item.leadId)))
@@ -502,7 +528,7 @@ Regras obrigatórias:
       }))
       .sort((a, b) => b.score - a.score);
     if (!recommendations.length) throw new Error('A IA não retornou leads válidos.');
-    return { summary: String(parsed.summary || '').slice(0, 1000), recommendations, provider: 'gemini' };
+    return { summary: String(parsed.summary || '').slice(0, 1000), recommendations, provider: aiProvider(geminiKey) };
   } catch (error) {
     console.error('[Gemini Prioritization Error]:', error.message);
     return localPrioritization(leads);
@@ -580,12 +606,12 @@ Valores permitidos:
 Responda apenas JSON:
 {"criteria":{"query":"","city":"","region":"","radius":15,"needs":["social_media"],"minReviews":10,"maxRating":null,"onlyNoWebsite":false,"onlyNoInstagram":false,"excludeSaved":true,"limit":20,"sortMode":"vulnerable"},"explanation":"por que esta busca","learning":"o que aprendeu do histórico"}`;
   try {
-    const parsed = JSON.parse(await generateWithGemini(geminiKey, prompt, { json: true }));
+    const parsed = parseAiJson(await generateWithGemini(geminiKey, prompt, { json: true }));
     return {
       criteria: sanitizeSearchRecommendation(parsed.criteria, safeHistory, current),
       explanation: textValue(parsed.explanation, fallback.explanation, 700),
       learning: textValue(parsed.learning, fallback.learning, 700),
-      provider: 'gemini',
+      provider: aiProvider(geminiKey),
     };
   } catch (error) {
     console.error('[Gemini Search Recommendation Fallback]:', error.message);
@@ -641,14 +667,14 @@ Regras obrigatórias:
     let provider = 'local';
     if (geminiKey) {
       try {
-        const parsed = JSON.parse(await generateWithGemini(geminiKey, prompt, { json: true }));
+        const parsed = parseAiJson(await generateWithGemini(geminiKey, prompt, { json: true }));
         const byId = new Map(leads.map((lead) => [String(lead.id), lead]));
         plans = (parsed.plans || []).filter((plan) => {
           const lead = byId.get(String(plan.leadId));
           return lead && ['email', 'whatsapp', 'instagram'].includes(plan.channel) && recipientFor(lead, plan.channel);
         }).map((plan) => ({ leadId: String(plan.leadId), channel: plan.channel, subject: String(plan.subject || '').slice(0, 180), message: String(plan.message || '').slice(0, 3000), rationale: String(plan.rationale || '').slice(0, 500) }));
         if (!plans.length) throw new Error('A IA não retornou abordagens válidas.');
-        provider = 'gemini';
+        provider = aiProvider(geminiKey);
       } catch (error) {
         console.error('[Gemini Outreach Fallback]:', error.message);
         plans = localOutreachPlan(leads, settings);

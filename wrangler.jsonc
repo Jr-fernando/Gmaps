@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "leadmap-public",
+  "main": "./cloudflare/worker.js",
+  "compatibility_date": "2026-09-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "vars": { "APP_ENV": "production" },
+  "assets": {
+    "directory": "./client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/status"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "leadmap-production",
+      "database_id": "a38a82cf-1175-42cc-9bab-67451f7e826d",
+      "migrations_dir": "./cloudflare/migrations"
+    }
+  ],
+  "ai": { "binding": "AI" },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "placement": { "mode": "smart" }
+}

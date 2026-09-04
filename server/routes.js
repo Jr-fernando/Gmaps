@@ -12,6 +12,8 @@ import { dispatchWebhookEvent } from './services/webhookService.js';
 import { isSafeExternalUrl } from './utils/validation.js';
 import { buildContactExport } from './services/exportService.js';
 import { isTransientNetworkError, withTransientRetry } from './utils/retry.js';
+import { requireOperator } from './middleware/auth.js';
+import { applySearchPlanLimit, requireDailyQuota } from './middleware/quota.js';
 
 const router = express.Router();
 
@@ -120,7 +122,7 @@ router.get('/dashboard/stats', async (req, res) => {
 });
 
 // 2. Leads search triggering
-router.post('/leads/search', validateLeadSearch, async (req, res) => {
+router.post('/leads/search', validateLeadSearch, applySearchPlanLimit, requireDailyQuota('search'), async (req, res) => {
   const { query, city, ...criteria } = req.body;
   
   try {
@@ -261,16 +263,16 @@ router.get('/searches/:id', async (req, res) => {
     let searches = [];
     try { searches = JSON.parse(raw || '[]'); } catch { searches = []; }
     const search = searches.find((item) => String(item.id) === String(req.params.id));
-    if (!search) return res.status(404).json({ error: 'Busca salva nÃ£o encontrada.' });
+    if (!search) return res.status(404).json({ error: 'Busca salva não encontrada.' });
     const leads = await dbService.leads.getLeadsByIds(search.leadIds || []);
     res.json({ search, leads });
   } catch (err) {
     console.error('[API Saved Search Details Error]:', err.message);
-    res.status(500).json({ error: 'NÃ£o foi possÃ­vel reabrir a busca salva.' });
+    res.status(500).json({ error: 'Não foi possível reabrir a busca salva.' });
   }
 });
 
-router.post('/searches/ai-recommend', async (req, res) => {
+router.post('/searches/ai-recommend', requireDailyQuota('ai'), async (req, res) => {
   try {
     const raw = await dbService.settings.getSettingByKey('saved_searches');
     let searches = [];
@@ -312,7 +314,7 @@ router.delete('/folders/:id/leads', async (req, res) => {
   catch (err) { res.status(400).json({ error: err.message }); }
 });
 
-router.post('/leads/ai-prioritize', async (req, res) => {
+router.post('/leads/ai-prioritize', requireDailyQuota('ai'), async (req, res) => {
   try {
     const leadIds = [...new Set((req.body?.leadIds || []).map(String).filter(Boolean))].slice(0, 100);
     if (!leadIds.length) return res.status(400).json({ error: 'Selecione ao menos uma empresa.' });
@@ -456,7 +458,7 @@ router.delete('/leads/:id', validateLeadId, async (req, res) => {
 });
 
 // 8. Regenerate prospecting message
-router.post('/leads/:id/generate-message', validateLeadId, async (req, res) => {
+router.post('/leads/:id/generate-message', validateLeadId, requireDailyQuota('ai'), async (req, res) => {
   try {
     const lead = await dbService.leads.getLeadById(req.params.id);
     if (!lead) {
@@ -552,7 +554,7 @@ router.get('/outreach/messages', async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/outreach/plan', async (req, res) => {
+router.post('/outreach/plan', requireDailyQuota('ai'), async (req, res) => {
   try {
     const leadIds = [...new Set((req.body?.leadIds || []).map(String))].slice(0, 10);
     if (!leadIds.length) return res.status(400).json({ error: 'Selecione ao menos um lead.' });
@@ -575,7 +577,7 @@ router.put('/outreach/messages/:id', async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/outreach/messages/:id/send', async (req, res) => {
+router.post('/outreach/messages/:id/send', requireOperator, async (req, res) => {
   let item;
   try {
     item = await dbService.outreach.getMessage(req.params.id);
@@ -609,7 +611,7 @@ router.post('/outreach/messages/:id/handoff', async (req, res) => {
 });
 
 // 11. Chat with lead AI
-router.post('/leads/:id/chat', validateLeadId, async (req, res) => {
+router.post('/leads/:id/chat', validateLeadId, requireDailyQuota('ai'), async (req, res) => {
   const { message, history } = req.body;
   if (!message) {
     return res.status(400).json({ error: 'Mensagem é obrigatória' });
@@ -629,7 +631,7 @@ router.post('/leads/:id/chat', validateLeadId, async (req, res) => {
 });
 
 // 12. Trigger manual follow-up processing
-router.post('/automation/trigger', async (req, res) => {
+router.post('/automation/trigger', requireOperator, async (req, res) => {
   try {
     await processPendingFollowUps();
     res.json({ success: true, message: 'Automações de follow-up disparadas com sucesso!' });
